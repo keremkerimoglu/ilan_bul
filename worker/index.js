@@ -95,21 +95,25 @@ function makePrompt(filters) {
     ? "Mimarlık lisans mezununa uygun, staj olmayan, tam zamanlı mimar/mimarlık işi"
     : "Bilgisayar mühendisliği öğrencisine uygun staj";
   const periods = filters.periods.length ? filters.periods.join(", ") : "uygulanmaz";
+  const allDistrictsSelected = filters.districts.length === DISTRICTS_BY_CITY[filters.city].length;
   return [
-    "Türkiye için gerçek zamanlı iş ilanı araştırması yap.",
-    "Web'de arama yap ve herkese açık, mümkünse doğrudan ilan sayfasına giden güncel bağlantıları bul.",
-    "Kaynakları geniş tara: Google'da indekslenen sayfalar, LinkedIn, Kariyer.net, Indeed, İşin Olsun, Youthall ve işverenlerin kariyer sayfaları.",
+    "Türkiye'deki ilanları kapsamlı ara; ilk bulduğun sonuçta durma. Birkaç farklı sorgu ve rol yazımı dene.",
+    "Genel rol + il sorgusuna ek olarak Kariyer.net, LinkedIn, Indeed, Eleman.net, Yenibiris, Youthall ve işveren kariyer sayfalarını ayrı ayrı ara.",
+    "Seçili ilçeleri birkaç ilçelik gruplar halinde ara; tek sorguya bütün ilçeleri sıkıştırma. Rolün yaygın alternatiflerini de dene.",
+    "Yalnızca herkese açık, başvurulabilir ilan sayfalarını kullan. Doğrudan ilan bağlantısını tercih et.",
     "Şu kapsamın dışındaki ilanları ekleme:",
     "- Profil: " + scope,
     "- İl: " + filters.city,
     "- Uygun ilçeler: " + filters.districts.join(", "),
     "- Staj dönemleri: " + periods,
-    "Yalnızca ilan sayfasında açıkça bu il ve seçili ilçelerden biri görülen sonuçları ekle. İlçe doğrulanamıyorsa o ilanı ekleme.",
-    "Sadece başvuru bağlantısı veya ilan sayfası olan, hâlâ başvuruya açık olduğu anlaşılan gerçek ilanları döndür.",
-    "Genel arama sonuçlarını, eski/kapanmış ilanları, işveren ana sayfalarını ve tahmin ettiğin URL'leri ekleme.",
-    "En fazla 8 farklı ilan döndür; aynı ilanı farklı sitelerden tekrarlama. Uygun ilan bulamazsan boş jobs dizisi dön.",
+    allDistrictsSelected
+      ? "Tüm ilçeler seçili. İlçe sayfada belliyse tam ilçe adını yaz. İlan şehir genelindeyse veya kaynak ilçe belirtmiyorsa district alanını boş bırak; böyle bir ilanı sırf ilçe yazmıyor diye eleme."
+      : "Yalnızca ilan sayfasında seçili ilçelerden biri açıkça doğrulanan ilanları ekle. İlçesi doğrulanmıyorsa ekleme.",
+    "Açık olduğu bilinen ilanları öncele. Tarih yazmıyor diye tek başına ilanı eleme; başvuru bağlantısı olan güncel ilan sayfalarını ekle.",
+    "Yalnızca açıkça kapalı/eski olduğu belli olan ilanları, işveren ana sayfalarını ve tahmin ettiğin URL'leri çıkar.",
+    "En fazla 15 farklı ilan döndür; aynı ilanı farklı sitelerden tekrarlama. Uygun ilan bulamazsan boş jobs dizisi dön.",
     "Yanıtı açıklama veya markdown olmadan geçerli JSON olarak ver. Şema:",
-    '{"jobs":[{"title":"ilan başlığı","company":"işveren","city":"' + filters.city + '","district":"seçili ilçelerden tam biri","type":"tam zamanlı iş veya staj dönemi","postedAt":"kaynakta yazıyorsa tarih, yoksa boş metin","summary":"kısa Türkçe açıklama","url":"https://..."}]}',
+    '{"jobs":[{"title":"ilan başlığı","company":"işveren","city":"' + filters.city + '","district":"' + (allDistrictsSelected ? "seçili ilçelerden tam biri veya şehir geneli/ilçe belirtilmemişse boş metin" : "seçili ilçelerden tam biri") + '","type":"tam zamanlı iş veya seçili staj dönemi","postedAt":"kaynakta yazıyorsa tarih, yoksa boş metin","summary":"kısa Türkçe açıklama","url":"https://..."}]}',
     "Kaynakta yer almayan tarih veya ayrıntı uydurma. URL'leri arama sonucundaki gerçek sayfadan aynen al."
   ].join("\n");
 }
@@ -130,13 +134,15 @@ function parseJobs(content) {
 function safeJobs(input, filters) {
   const cityDistricts = DISTRICTS_BY_CITY[filters.city];
   const selected = new Set(filters.districts);
+  const allDistrictsSelected = filters.districts.length === cityDistricts.length;
   const seen = new Set();
   const jobs = [];
   for (const item of input) {
     if (!item || typeof item !== "object") continue;
     const title = String(item.title || "").trim().slice(0, 140);
     const company = String(item.company || "").trim().slice(0, 100);
-    const district = String(item.district || "").trim();
+    let district = String(item.district || "").trim();
+    const resultCity = String(item.city || "").trim().toLocaleLowerCase("tr");
     const summary = String(item.summary || "").trim().slice(0, 320);
     const type = String(item.type || "").trim().slice(0, 80);
     const postedAt = String(item.postedAt || "").trim().slice(0, 60);
@@ -147,7 +153,12 @@ function safeJobs(input, filters) {
       continue;
     }
     if (!title || !company || !summary || url.protocol !== "https:") continue;
-    if (!cityDistricts.includes(district) || !selected.has(district)) continue;
+    if (resultCity && resultCity !== filters.city.toLocaleLowerCase("tr")) continue;
+    if (district && (!cityDistricts.includes(district) || !selected.has(district))) {
+      if (!allDistrictsSelected) continue;
+      district = "";
+    }
+    if (!district && !allDistrictsSelected) continue;
     if (filters.profile === "architecture" && /staj/i.test(type)) continue;
     if (filters.profile === "cs_student" && !filters.periods.some((period) => type.toLocaleLowerCase("tr").includes(period.split(" ")[0].toLocaleLowerCase("tr")))) continue;
     if (seen.has(url.href)) continue;
@@ -156,13 +167,13 @@ function safeJobs(input, filters) {
       title,
       company,
       city: filters.city,
-      district,
+      district: district || "İlçe belirtilmemiş",
       type: type || (filters.profile === "architecture" ? "Tam zamanlı" : "Staj"),
       postedAt,
       summary,
       url: url.href
     });
-    if (jobs.length >= 8) break;
+    if (jobs.length >= 15) break;
   }
   return jobs;
 }
