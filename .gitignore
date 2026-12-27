@@ -1,0 +1,14 @@
+# Local API key list. Never commit this file.
+grok apiler sıra.txt
+groq apiler sıra.txt
+sıra.txt
+sira.txt
+
+# Local secrets and Cloudflare development secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Local tooling output
+.wrangler/

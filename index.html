@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f5f1" />
+    <meta name="description" content="Alanına ve ilçene göre güncel iş ve staj ilanlarını bul." />
+    <title>İlan Bul — Sana uygun fırsatlar</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="İlan Bul ana sayfa">
+          <span class="brand-mark" aria-hidden="true">İ</span>
+          <span>ilan<span class="brand-light">bul</span></span>
+        </a>
+        <span class="top-note"><span class="live-dot"></span> Güncel ilan araması</span>
+      </header>
+
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">Sana uygun fırsatlar</p>
+        <h1 id="page-title">Yeni bir başlangıç<br /><span>burada olabilir.</span></h1>
+        <p class="hero-copy">Alanını seç, ilçeni belirle. Web’deki ilanları senin için bulalım.</p>
+      </section>
+
+      <section id="search-panel" class="panel" aria-label="İlan arama">
+        <div class="step-heading">
+          <span class="step-number">01</span>
+          <div>
+            <h2>Hangi alanda arıyorsun?</h2>
+            <p>Devam etmek için birini seç.</p>
+          </div>
+        </div>
+
+        <div class="profile-grid" role="group" aria-label="Meslek grubu">
+          <button class="profile-card" type="button" data-profile="architecture" aria-pressed="false">
+            <span class="profile-icon" aria-hidden="true">⌂</span>
+            <span class="profile-title">Mimarlık mezunuyum</span>
+            <span class="profile-detail">Tam zamanlı iş ilanları</span>
+            <span class="card-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="profile-card" type="button" data-profile="cs_student" aria-pressed="false">
+            <span class="profile-icon profile-icon-code" aria-hidden="true">&lt;/&gt;</span>
+            <span class="profile-title">Bilgisayar mühendisliği öğrencisiyim</span>
+            <span class="profile-detail">Bahar, uzun dönem ve yaz stajları</span>
+            <span class="card-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+
+        <form id="filters" class="filters hidden">
+          <div class="step-heading filter-heading">
+            <span class="step-number">02</span>
+            <div>
+              <h2 id="filter-title">Aramanı daralt</h2>
+              <p id="filter-description">İl ve ilçeleri seç.</p>
+            </div>
+          </div>
+
+          <div id="period-field" class="field hidden">
+            <span class="field-label">Staj dönemi</span>
+            <div id="period-options" class="period-options" role="group" aria-label="Staj dönemi">
+              <label class="check-option"><input type="checkbox" name="period" value="Bahar dönemi stajı" checked /><span>Bahar dönemi</span></label>
+              <label class="check-option"><input type="checkbox" name="period" value="Uzun dönem stajı" checked /><span>Uzun dönem</span></label>
+              <label class="check-option"><input type="checkbox" name="period" value="Yaz stajı" checked /><span>Yaz stajı</span></label>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label class="field city-field" for="city-select">
+              <span class="field-label">İl</span>
+              <select id="city-select" name="city" required>
+                <option value="" disabled selected>Önce alan seç</option>
+              </select>
+            </label>
+            <div class="field district-field">
+              <span class="field-label">İlçeler</span>
+              <button id="district-toggle" class="district-toggle" type="button" aria-expanded="false" aria-controls="district-menu" disabled>
+                <span id="district-summary">İlçe seç</span><span class="chevron" aria-hidden="true">⌄</span>
+              </button>
+              <div id="district-menu" class="district-menu hidden">
+                <label class="check-option select-all-option"><input id="select-all-districts" type="checkbox" checked /><span>Tüm ilçeler</span></label>
+                <div id="district-options" class="district-options"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-bottom">
+            <p class="privacy-note"><span aria-hidden="true">✳</span> Kişisel bilgi istemiyoruz. Arama, herkese açık web ilanlarında yapılır.</p>
+            <button id="search-button" class="search-button" type="submit" disabled>
+              <span>İlanları bul</span><span aria-hidden="true">→</span>
+            </button>
+          </div>
+          <p id="form-error" class="form-error hidden" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="results-section" class="results-section hidden" aria-live="polite">
+        <div class="results-heading">
+          <div>
+            <p class="eyebrow">Arama sonuçları</p>
+            <h2 id="results-title">Sana uygun ilanlar</h2>
+            <p id="results-meta" class="results-meta"></p>
+          </div>
+          <button id="edit-search" class="text-button" type="button">Filtreleri düzenle <span aria-hidden="true">↗</span></button>
+        </div>
+        <div id="search-status" class="status-card hidden" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <div><strong>Web’de arıyorum</strong><p>İlanları ve kaynak bağlantılarını kontrol ediyorum. Biraz sürebilir.</p></div>
+        </div>
+        <div id="results-list" class="results-list"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <span class="empty-icon" aria-hidden="true">⌕</span>
+          <h3>Bu filtrelerle doğrulayabildiğim ilan bulamadım.</h3>
+          <p>İlçeleri genişletip tekrar deneyebilir veya aynı aramayı Google’da açabilirsin.</p>
+        </div>
+        <div class="google-row"><a id="google-link" class="google-link" href="https://www.google.com/" target="_blank" rel="noopener noreferrer">Google’da bu aramayı aç <span aria-hidden="true">↗</span></a></div>
+      </section>
+
+      <footer class="footer"><span>İlan Bul</span><span>Kaynak ilan sayfasına gitmeden önce ilanı ve son başvuru tarihini kontrol et.</span></footer>
+    </main>
+  </body>
+</html>

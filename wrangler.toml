@@ -1,0 +1,9 @@
+name = "ilan-bul-api"
+main = "worker/index.js"
+compatibility_date = "2025-04-01"
+account_id = "add30b57d548c11c695b0c3450af6ddc"
+
+[vars]
+# Replace YOUR-GITHUB-USERNAME with the Pages site's account name.
+# Add your custom domain here too if you use one.
+ALLOWED_ORIGINS = "https://keremkerimoglu.github.io"
