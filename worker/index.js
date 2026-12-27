@@ -24,7 +24,12 @@ const DISTRICTS_BY_CITY = {
   ]
 };
 
-const PERIODS = ["Bahar dönemi stajı", "Uzun dönem stajı", "Yaz stajı"];
+const PERIOD_PATTERNS = {
+  "Bahar dönemi stajı": /\b(ilkbahar|bahar|spring(?! boot))\b/,
+  "Uzun dönem stajı": /\b(uzun[ -]?(donem(li|i)?|sureli)|long[ -]?term)\b/,
+  "Yaz stajı": /\b(yaz|summer)\b/
+};
+const PERIODS = Object.keys(PERIOD_PATTERNS);
 const MODEL = "openai/gpt-oss-20b";
 const requestsByIp = new Map();
 
@@ -73,7 +78,7 @@ function rateLimited(request) {
 }
 
 function validateBody(body) {
-  if (!body || !Object.hasOwn(CITIES_BY_PROFILE, body.profile)) return null;
+  if (typeof body?.profile !== "string" || !Object.hasOwn(CITIES_BY_PROFILE, body.profile)) return null;
   if (!CITIES_BY_PROFILE[body.profile].includes(body.city)) return null;
   if (!Array.isArray(body.districts) || body.districts.length < 1 || body.districts.length > 39) return null;
 
@@ -90,88 +95,146 @@ function validateBody(body) {
   return { profile: body.profile, city: body.city, districts, periods };
 }
 
-function makePrompt(filters) {
-  const scope = filters.profile === "architecture"
-    ? "Mimarlık lisans mezununa uygun, staj olmayan, tam zamanlı mimar/mimarlık işi"
-    : "Bilgisayar mühendisliği öğrencisine uygun staj";
-  const periods = filters.periods.length ? filters.periods.join(", ") : "uygulanmaz";
+function makePrompt(filters, alternate) {
+  const architecture = filters.profile === "architecture";
+  const roles = architecture
+    ? (alternate ? "şantiye mimarı, uygulama mimarı, BIM mimarı, project architect" : "mimar, proje mimarı, tasarım mimarı")
+    : (alternate ? "software engineering intern, IT intern, veri bilimi stajyeri" : "yazılım stajyeri, bilgisayar mühendisliği stajı, bilişim stajyeri");
+  const sources = alternate
+    ? "site:tr.indeed.com, site:eleman.net, site:yenibiris.com ve doğrudan işverenlerin kariyer sayfaları"
+    : "site:kariyer.net, site:linkedin.com/jobs/view ve " + (architecture ? "mimarlık ofislerinin ilanları" : "site:youthall.com");
   const allDistrictsSelected = filters.districts.length === DISTRICTS_BY_CITY[filters.city].length;
   return [
-    "Türkiye'deki ilanları kapsamlı ara; ilk bulduğun sonuçta durma. Birkaç farklı sorgu ve rol yazımı dene.",
-    "Genel rol + il sorgusuna ek olarak Kariyer.net, LinkedIn, Indeed, Eleman.net, Yenibiris, Youthall ve işveren kariyer sayfalarını ayrı ayrı ara.",
-    "Seçili ilçeleri birkaç ilçelik gruplar halinde ara; tek sorguya bütün ilçeleri sıkıştırma. Rolün yaygın alternatiflerini de dene.",
-    "Yalnızca herkese açık, başvurulabilir ilan sayfalarını kullan. Doğrudan ilan bağlantısını tercih et.",
-    "Şu kapsamın dışındaki ilanları ekleme:",
-    "- Profil: " + scope,
-    "- İl: " + filters.city,
-    "- Uygun ilçeler: " + filters.districts.join(", "),
-    "- Staj dönemleri: " + periods,
+    "İş yeri " + filters.city + " olan ilanları ara. Bugün " + new Date().toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }) + ".",
+    architecture
+      ? "Sadece mimarlık mezununa uygun tam zamanlı bina tasarımı, proje veya şantiye işleri. Staj, yazılım mimarlığı ve yalnızca iç/peyzaj mimarlığı isteyen işleri çıkar."
+      : "Sadece bilgisayar mühendisliği öğrencisine uygun stajlar. Seçilen dönemlerden biri ilanda doğrulanmalı: " + filters.periods.join(" veya ") + ". Dönemleri ayrı ara, İngilizce karşılıklarını da dene.",
+    "Birkaç ayrı kısa arama yap. Önce il + tek bir unvan, sonra farklı unvanları farklı kaynaklarda ara. İlk sonuçta durma.",
+    "Unvanlar: " + roles + ". Kaynaklar: " + sources + ".",
     allDistrictsSelected
-      ? "Tüm ilçeler seçili. İlçe sayfada belliyse tam ilçe adını yaz. İlan şehir genelindeyse veya kaynak ilçe belirtmiyorsa district alanını boş bırak; böyle bir ilanı sırf ilçe yazmıyor diye eleme."
-      : "Yalnızca ilan sayfasında seçili ilçelerden biri açıkça doğrulanan ilanları ekle. İlçesi doğrulanmıyorsa ekleme.",
-    "Açık olduğu bilinen ilanları öncele. Tarih yazmıyor diye tek başına ilanı eleme; başvuru bağlantısı olan güncel ilan sayfalarını ekle.",
-    "Yalnızca açıkça kapalı/eski olduğu belli olan ilanları, işveren ana sayfalarını ve tahmin ettiğin URL'leri çıkar.",
-    "En fazla 15 farklı ilan döndür; aynı ilanı farklı sitelerden tekrarlama. Uygun ilan bulamazsan boş jobs dizisi dön.",
-    "Yanıtı açıklama veya markdown olmadan geçerli JSON olarak ver. Şema:",
-    '{"jobs":[{"title":"ilan başlığı","company":"işveren","city":"' + filters.city + '","district":"' + (allDistrictsSelected ? "seçili ilçelerden tam biri veya şehir geneli/ilçe belirtilmemişse boş metin" : "seçili ilçelerden tam biri") + '","type":"tam zamanlı iş veya seçili staj dönemi","postedAt":"kaynakta yazıyorsa tarih, yoksa boş metin","summary":"kısa Türkçe açıklama","url":"https://..."}]}',
-    "Kaynakta yer almayan tarih veya ayrıntı uydurma. URL'leri arama sonucundaki gerçek sayfadan aynen al."
+      ? 'Tüm ilçeler seçili. İlçe eklemeden il genelinde ara. İl doğrulanmışsa ilçe eksikliği engel değil. İlçe bilinmiyorsa district alanına "" yaz.'
+      : "İlçe adlarıyla da ayrı sorgular yap. İş yeri açıkça şu ilçelerden birinde değilse ekleme: " + filters.districts.join(", ") + ".",
+    "Herkese açık tekil ilan sayfasını aç. İşveren, il, rol, çalışma türü ve başvurunun açık olduğunu kaynaktan doğrula. Yayın tarihi zorunlu değil.",
+    "Kapalı, süresi dolmuş veya doğrulanamayan ilanları, arama/liste sayfalarını ve ana sayfaları çıkar. Doğrudan HTTPS ilan adresini aynen kopyala. Bilgi veya URL uydurma.",
+    "city sadece il adı, district sadece ilçe adı, type doğrulanmış " + (architecture ? "Tam zamanlı" : "seçili staj döneminin tam adı") + " olmalı. Özette ilan alanını bir cümleyle belirt.",
+    'En fazla 15 farklı ilan. Hiç yoksa {"jobs":[]}. Açıklama, kaynak işareti veya Markdown eklemeden yalnızca JSON döndür:',
+    '{"jobs":[{"title":"ilan başlığı","company":"işveren","city":"il","district":"","type":"çalışma türü","postedAt":"","summary":"","url":"https://..."}]}'
   ].join("\n");
 }
 
 function parseJobs(content) {
   if (typeof content !== "string") return null;
-  const start = content.indexOf("{");
-  const end = content.lastIndexOf("}");
+  const text = content.replace(/【\d+†[^】]*】/g, "");
+  const body = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? text;
+  const start = body.search(/\{|\[\s*(?:\{|\])/);
+  const end = body.lastIndexOf(body[start] === "[" ? "]" : "}");
   if (start < 0 || end <= start) return null;
   try {
-    const result = JSON.parse(content.slice(start, end + 1));
-    return Array.isArray(result.jobs) ? result.jobs : null;
+    const result = JSON.parse(body.slice(start, end + 1));
+    const jobs = Array.isArray(result) ? result : result.jobs;
+    return Array.isArray(jobs) ? jobs : null;
   } catch {
     return null;
   }
 }
 
-function safeJobs(input, filters) {
-  const cityDistricts = DISTRICTS_BY_CITY[filters.city];
-  const selected = new Set(filters.districts);
-  const allDistrictsSelected = filters.districts.length === cityDistricts.length;
-  const seen = new Set();
-  const jobs = [];
+function fold(value) {
+  return typeof value === "string"
+    ? value.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ı/g, "i").replace(/\s+/g, " ")
+    : "";
+}
+
+function matchDistrict(item, filters) {
+  const city = fold(filters.city);
+  const separator = /\s*[,/()–-]\s*/;
+  const parts = fold(item.city).split(separator);
+  if (!parts.includes(city) || (item.district != null && typeof item.district !== "string")) return null;
+  const given = fold(item.district);
+  if (given && given !== "n/a") parts.push(...given.split(separator));
+  let district = "";
+  for (const part of parts) {
+    if (!part || part === city || /^(tr|turkiye|turkey|il geneli|sehir geneli|tum ilceler|merkez|bilinmiyor|(ilce )?belirtilme(mis|di))$/.test(part)) continue;
+    if (city === "istanbul" && /^(avrupa|anadolu|asya)( yakasi)?$/.test(part)) continue;
+    const match = filters.districts.find((name) => fold(name) === part);
+    if (!match || (district && district !== match)) return null;
+    district = match;
+  }
+  if (district) return district;
+  return filters.districts.length === DISTRICTS_BY_CITY[filters.city].length ? "İlçe belirtilmemiş" : null;
+}
+
+function matchType(item, filters) {
+  const role = fold(item.title) + " " + fold(item.type);
+  const text = role + " " + fold(item.summary);
+  const closed = /\b(kapali|kapandi|kapanmis(tir)?|sona er(di|mis(tir)?)|suresi dol(mus(tur)?|du)|yayindan kaldirildi|basvuruya kapatildi|closed|expired|inactive|no longer accepting)\b/;
+  if (item.isActive === false || item.isOpen === false || closed.test(text + " " + fold(item.status))) return null;
+  const internship = /\b(staj\w*|intern(s|ship|ships)?)\b/;
+  if (filters.profile === "architecture") {
+    if (internship.test(role) || /\b(yari zamanli|kismi (sureli|zamanli)|part[ -]?time|freelance)\b/.test(text)) return null;
+    if (!/\b(tam (zamanli|sureli|gun)|full[ -]?time)\b/.test(text)) return null;
+    if (/\b(software|yazilim|cozum|solutions?|cloud|bulut|veri|data|enterprise|it) (mimar\w*|architect\w*)\b/.test(role)) return null;
+    const field = text.replace(/\b(peyzaj|landscape|interior|ic) (mimar\w*|architect\w*)\b/g, "");
+    return /\b(mimar|mimari|mimarlik|architect|architectural|bim)\b/.test(field) ? "Tam zamanlı" : null;
+  }
+  const computing = /\b(yazilim\w*|bilgisayar|bilisim|bilgi teknolojileri|software|computer|it|developer|veri|data|siber|cyber\w*|yapay zeka|ai|web|mobil|back[ -]?end|front[ -]?end|devops|full[ -]?stack)\b/;
+  if (!internship.test(text) || !computing.test(text)) return null;
+  const periodText = Object.values(PERIOD_PATTERNS).some((pattern) => pattern.test(role)) ? role : text;
+  return filters.periods.find((period) => PERIOD_PATTERNS[period].test(periodText));
+}
+
+function urlKey(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return "";
+  }
+  if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".")) return "";
+  url.hash = "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_.*|trk|trackingId|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  return url.origin + url.pathname.replace(/\/+$/, "") + url.search;
+}
+
+// Groq kaynak adreslerini sağladığında her aramayı kendi sonuçlarıyla eşleştir.
+function sourceLinks(tools) {
+  const sources = new Set();
+  for (const tool of Array.isArray(tools) ? tools : []) {
+    for (const list of [tool?.search_results?.results, tool?.browser_results]) {
+      if (Array.isArray(list)) for (const result of list) sources.add(urlKey(result?.url));
+    }
+  }
+  sources.delete("");
+  return sources;
+}
+
+function safeJobs(input, filters, tools, jobs = []) {
+  const sources = sourceLinks(tools);
+  const seen = new Set(jobs.map((job) => urlKey(job.url)));
   for (const item of input) {
-    if (!item || typeof item !== "object") continue;
-    const title = String(item.title || "").trim().slice(0, 140);
-    const company = String(item.company || "").trim().slice(0, 100);
-    let district = String(item.district || "").trim();
-    const resultCity = String(item.city || "").trim().toLocaleLowerCase("tr");
-    const summary = String(item.summary || "").trim().slice(0, 320);
-    const type = String(item.type || "").trim().slice(0, 80);
-    const postedAt = String(item.postedAt || "").trim().slice(0, 60);
-    let url;
-    try {
-      url = new URL(String(item.url || ""));
-    } catch {
-      continue;
-    }
-    if (!title || !company || !summary || url.protocol !== "https:") continue;
-    if (resultCity && resultCity !== filters.city.toLocaleLowerCase("tr")) continue;
-    if (district && (!cityDistricts.includes(district) || !selected.has(district))) {
-      if (!allDistrictsSelected) continue;
-      district = "";
-    }
-    if (!district && !allDistrictsSelected) continue;
-    if (filters.profile === "architecture" && /staj/i.test(type)) continue;
-    if (filters.profile === "cs_student" && !filters.periods.some((period) => type.toLocaleLowerCase("tr").includes(period.split(" ")[0].toLocaleLowerCase("tr")))) continue;
-    if (seen.has(url.href)) continue;
-    seen.add(url.href);
+    if (!item || typeof item.title !== "string" || typeof item.company !== "string" || typeof item.url !== "string") continue;
+    const title = item.title.trim().slice(0, 140);
+    const company = item.company.trim().slice(0, 100);
+    if (!title || !company || /^(belirtilmemis|bilinmiyor|gizli firma|isveren|n\/a|-)$/i.test(fold(company))) continue;
+    const district = matchDistrict(item, filters);
+    const type = matchType(item, filters);
+    if (!district || !type) continue;
+    const key = urlKey(item.url);
+    if (!key || seen.has(key) || (sources.size && !sources.has(key))) continue;
+    const url = new URL(key);
+    if (url.pathname === "/" || /\/(search|is-ilanlari|arama)(\/|$)/i.test(url.pathname)) continue;
+    if (/^\/(jobs|careers|kariyer|ilanlar|acik-pozisyonlar)$/i.test(url.pathname) && !/[?&](job_?id|id|jk|gh_jid)=.+/i.test(url.search)) continue;
+    seen.add(key);
     jobs.push({
       title,
       company,
       city: filters.city,
-      district: district || "İlçe belirtilmemiş",
-      type: type || (filters.profile === "architecture" ? "Tam zamanlı" : "Staj"),
-      postedAt,
-      summary,
-      url: url.href
+      district,
+      type,
+      postedAt: typeof item.postedAt === "string" ? item.postedAt.trim().slice(0, 60) : "",
+      summary: typeof item.summary === "string" ? item.summary.trim().slice(0, 320) : "",
+      url: new URL(item.url).href
     });
     if (jobs.length >= 15) break;
   }
@@ -185,7 +248,7 @@ function getKeys(env) {
     .filter((key) => /^gsk_[A-Za-z0-9_-]{20,}$/.test(key));
 }
 
-async function groqSearch(filters, keys) {
+async function groqSearch(filters, keys, alternate = false) {
   const start = Math.floor(Math.random() * keys.length);
   for (let attempt = 0; attempt < keys.length; attempt += 1) {
     const apiKey = keys[(start + attempt) % keys.length];
@@ -204,7 +267,7 @@ async function groqSearch(filters, keys) {
               role: "system",
               content: "You are a careful Turkish job-listing search assistant. Use browser search. Do not invent listings, districts, dates, companies, or URLs. Follow the requested JSON schema exactly."
             },
-            { role: "user", content: makePrompt(filters) }
+            { role: "user", content: makePrompt(filters, alternate) }
           ],
           tools: [{ type: "browser_search" }],
           tool_choice: "required",
@@ -221,7 +284,8 @@ async function groqSearch(filters, keys) {
     if (!response.ok) return { error: true };
     try {
       const data = await response.json();
-      return { content: data.choices?.[0]?.message?.content || "" };
+      const message = data.choices?.[0]?.message;
+      return { content: message?.content, tools: message?.executed_tools ?? [] };
     } catch {
       return { error: true };
     }
@@ -257,6 +321,12 @@ export default {
     if (result.error) return json({ error: "Arama yanıtı şu an alınamadı." }, 502, origin);
     const parsed = parseJobs(result.content);
     if (!parsed) return json({ error: "Arama sonuçları okunamadı. Tekrar deneyebilirsin." }, 502, origin);
-    return json({ jobs: safeJobs(parsed, filters) }, 200, origin);
+    const jobs = safeJobs(parsed, filters, result.tools);
+    if (jobs.length < 2) {
+      const extra = await groqSearch(filters, keys, true);
+      const more = parseJobs(extra.content);
+      if (more) safeJobs(more, filters, extra.tools, jobs);
+    }
+    return json({ jobs }, 200, origin);
   }
 };
