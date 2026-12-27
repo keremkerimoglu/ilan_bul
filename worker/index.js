@@ -95,31 +95,62 @@ function validateBody(body) {
   return { profile: body.profile, city: body.city, districts, periods };
 }
 
-function makePrompt(filters, alternate) {
+function makePrompt(filters, plan) {
   const architecture = filters.profile === "architecture";
   const roles = architecture
-    ? (alternate ? "şantiye mimarı, uygulama mimarı, BIM mimarı, project architect" : "mimar, proje mimarı, tasarım mimarı")
-    : (alternate ? "software engineering intern, IT intern, veri bilimi stajyeri" : "yazılım stajyeri, bilgisayar mühendisliği stajı, bilişim stajyeri");
-  const sources = alternate
-    ? "site:tr.indeed.com, site:eleman.net, site:yenibiris.com ve doğrudan işverenlerin kariyer sayfaları"
-    : "site:kariyer.net, site:linkedin.com/jobs/view ve " + (architecture ? "mimarlık ofislerinin ilanları" : "site:youthall.com");
+    ? "mimar, proje mimarı, tasarım mimarı, uygulama mimarı, şantiye mimarı, BIM mimarı, architectural designer, project architect"
+    : "yazılım stajyeri, bilgisayar mühendisliği stajı, bilişim stajyeri, software engineering intern, software developer intern, computer engineering intern, IT intern, veri bilimi stajyeri";
   const allDistrictsSelected = filters.districts.length === DISTRICTS_BY_CITY[filters.city].length;
+  const locations = allDistrictsSelected
+    ? filters.city
+    : filters.city + "; özellikle şu ilçeler: " + filters.districts.join(", ");
+  const periods = filters.profile === "cs_student"
+    ? "Yalnızca seçili dönemlerden biri: " + filters.periods.join(", ") + ". Türkçe ve İngilizce eş anlamlarıyla ayrı sorgular yap."
+    : "Yalnızca mimarlık alanında tam zamanlı, normal ücretli iş. Staj ve yarı zamanlı işleri alma.";
+  const queryLocations = allDistrictsSelected ? [filters.city] : filters.districts.map((district) => district + ", " + filters.city);
+  const queryPlan = plan.query(filters);
   return [
-    "İş yeri " + filters.city + " olan ilanları ara. Bugün " + new Date().toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }) + ".",
-    architecture
-      ? "Sadece mimarlık mezununa uygun tam zamanlı bina tasarımı, proje veya şantiye işleri. Staj, yazılım mimarlığı ve yalnızca iç/peyzaj mimarlığı isteyen işleri çıkar."
-      : "Sadece bilgisayar mühendisliği öğrencisine uygun stajlar. Seçilen dönemlerden biri ilanda doğrulanmalı: " + filters.periods.join(" veya ") + ". Dönemleri ayrı ara, İngilizce karşılıklarını da dene.",
-    "Birkaç ayrı kısa arama yap. Önce il + tek bir unvan, sonra farklı unvanları farklı kaynaklarda ara. İlk sonuçta durma.",
-    "Unvanlar: " + roles + ". Kaynaklar: " + sources + ".",
+    "Bugünün tarihi " + new Date().toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }) + ". Türkiye'de iş yeri " + locations + " olan güncel ilanları ara.",
+    periods,
+    "Bu istekte sadece şu kaynak kümesini tara: " + plan.name + ". Arama sorgularını bu kapsama daralt: " + queryPlan + ". Başka ilan sitelerinden sonuç ekleme.",
+    "Kaynakta ayrı web aramaları yap. Konum sorguları: " + queryLocations.join("; ") + ". Unvan sorguları: " + roles + ". " + (filters.profile === "cs_student" ? "Dönem sorguları: " + filters.periods.join(", ") + "." : "Tam zamanlı sorgular kullan."),
+    "Unvan terimleri: " + roles + ". " + (architecture ? "Yazılım mimarlığı, iç mimarlık ve peyzaj mimarlığı ilanlarını çıkar." : "İlanda staj/internship ve bilgisayar-yazılım-bilişim alanı açıkça doğrulanmalı."),
     allDistrictsSelected
-      ? 'Tüm ilçeler seçili. İlçe eklemeden il genelinde ara. İl doğrulanmışsa ilçe eksikliği engel değil. İlçe bilinmiyorsa district alanına "" yaz.'
-      : "İlçe adlarıyla da ayrı sorgular yap. İş yeri açıkça şu ilçelerden birinde değilse ekleme: " + filters.districts.join(", ") + ".",
-    "Herkese açık tekil ilan sayfasını aç. İşveren, il, rol, çalışma türü ve başvurunun açık olduğunu kaynaktan doğrula. Yayın tarihi zorunlu değil.",
-    "Kapalı, süresi dolmuş veya doğrulanamayan ilanları, arama/liste sayfalarını ve ana sayfaları çıkar. Doğrudan HTTPS ilan adresini aynen kopyala. Bilgi veya URL uydurma.",
+      ? 'Tüm ilçeler seçili; şehir doğrulanmışsa ilçe bilgisi olmayabilir. Bilinmiyorsa district alanını "" yap.'
+      : "İş yeri açıkça seçilen ilçelerden birinde olanları al: " + filters.districts.join(", ") + ". Başka ilçe veya sadece şehir adı olan ilanları alma.",
+    "Tekil ilan sayfasını açıp işveren, iş yeri, rol, tür ve başvurunun hâlâ açık olduğunu doğrula. Öncelik son 120 günde yayımlanmış/güncellenmiş ilanlarda olsun; tarih görünmüyorsa ilan sayfası şimdi açık ve başvuru alınabilir olmalı.",
+    "Kapalı, süresi dolmuş, tekrar yayımlanmış eski veya doğrulanamayan ilanları; arama/listeme sayfalarını ve ana sayfaları çıkar. Doğrudan HTTPS ilan adresini aynen kopyala. Bilgi, tarih veya URL uydurma.",
     "city sadece il adı, district sadece ilçe adı, type doğrulanmış " + (architecture ? "Tam zamanlı" : "seçili staj döneminin tam adı") + " olmalı. Özette ilan alanını bir cümleyle belirt.",
-    'En fazla 15 farklı ilan. Hiç yoksa {"jobs":[]}. Açıklama, kaynak işareti veya Markdown eklemeden yalnızca JSON döndür:',
+    'En fazla 6 farklı ve doğrulanmış ilan. Hiç yoksa {"jobs":[]}. Açıklama, kaynak işareti veya Markdown eklemeden yalnızca JSON döndür:',
     '{"jobs":[{"title":"ilan başlığı","company":"işveren","city":"il","district":"","type":"çalışma türü","postedAt":"","summary":"","url":"https://..."}]}'
   ].join("\n");
+}
+
+function searchPlans(filters) {
+  const architecture = filters.profile === "architecture";
+  const otherSites = architecture
+    ? "site:eleman.net, site:yenibiris.com, site:indeed.com, site:arkitera.com"
+    : "site:eleman.net, site:yenibiris.com, site:indeed.com, site:youthall.com, site:techcareer.net, site:coderspace.io, site:toptalent.co";
+  return [
+    {
+      name: "Kariyer.net ilanları",
+      query: () => "site:kariyer.net ile yalnızca Kariyer.net üzerindeki tekil ilan sayfalarını bul"
+    },
+    {
+      name: "LinkedIn Jobs herkese açık ilan sayfaları",
+      query: () => "site:linkedin.com/jobs/view ile herkese açık LinkedIn Jobs tekil ilan sayfalarını bul"
+    },
+    {
+      name: "diğer Türkiye iş/staj ilan siteleri (" + otherSites + ")",
+      query: () => otherSites + " üzerinde ayrı ayrı arama yap; yalnızca bu sitelerdeki tekil ilan sayfalarını bul"
+    },
+    {
+      name: "işverenlerin kendi resmi kariyer sayfaları",
+      query: () => architecture
+        ? "şehirdeki mimarlık ofislerinin kendi alan adlarındaki kariyer/iş ilanı sayfaları; Kariyer.net, LinkedIn ve diğer ilan panoları hariç"
+        : "şehirdeki yazılım ve teknoloji şirketlerinin kendi alan adlarındaki staj/kariyer sayfaları; Kariyer.net, LinkedIn ve diğer ilan panoları hariç"
+    }
+  ];
 }
 
 function parseJobs(content) {
@@ -248,7 +279,7 @@ function getKeys(env) {
     .filter((key) => /^gsk_[A-Za-z0-9_-]{20,}$/.test(key));
 }
 
-async function groqSearch(filters, keys, alternate = false) {
+async function groqSearch(filters, keys, plan) {
   const start = Math.floor(Math.random() * keys.length);
   for (let attempt = 0; attempt < keys.length; attempt += 1) {
     const apiKey = keys[(start + attempt) % keys.length];
@@ -267,13 +298,13 @@ async function groqSearch(filters, keys, alternate = false) {
               role: "system",
               content: "You are a careful Turkish job-listing search assistant. Use browser search. Do not invent listings, districts, dates, companies, or URLs. Follow the requested JSON schema exactly."
             },
-            { role: "user", content: makePrompt(filters, alternate) }
+            { role: "user", content: makePrompt(filters, plan) }
           ],
           tools: [{ type: "browser_search" }],
           tool_choice: "required",
           reasoning_effort: "low",
           temperature: 0.2,
-          max_completion_tokens: 3000,
+          max_completion_tokens: 2400,
           stream: false
         })
       });
@@ -316,16 +347,25 @@ export default {
     const keys = getKeys(env);
     if (!keys.length) return json({ error: "Arama servisi ayarlanmamış." }, 503, origin);
 
-    const result = await groqSearch(filters, keys);
-    if (result.exhausted) return json({ error: "Arama servisi şu an meşgul. Biraz sonra tekrar dene." }, 503, origin);
-    if (result.error) return json({ error: "Arama yanıtı şu an alınamadı." }, 502, origin);
-    const parsed = parseJobs(result.content);
-    if (!parsed) return json({ error: "Arama sonuçları okunamadı. Tekrar deneyebilirsin." }, 502, origin);
-    const jobs = safeJobs(parsed, filters, result.tools);
-    if (jobs.length < 2) {
-      const extra = await groqSearch(filters, keys, true);
-      const more = parseJobs(extra.content);
-      if (more) safeJobs(more, filters, extra.tools, jobs);
+    const plans = searchPlans(filters);
+    const initial = await Promise.all(plans.slice(0, 3).map((plan) => groqSearch(filters, keys, plan)));
+    const jobs = [];
+    let readableResponses = 0;
+    for (const result of initial) {
+      if (result.error || result.exhausted) continue;
+      const parsed = parseJobs(result.content);
+      if (!parsed) continue;
+      readableResponses += 1;
+      safeJobs(parsed, filters, result.tools, jobs);
+    }
+    if (!readableResponses) {
+      if (initial.every((result) => result.exhausted)) return json({ error: "Arama servisi şu an meşgul. Biraz sonra tekrar dene." }, 503, origin);
+      return json({ error: "Arama yanıtları okunamadı. Biraz sonra tekrar deneyebilirsin." }, 502, origin);
+    }
+    if (jobs.length < 6) {
+      const extra = await groqSearch(filters, keys, plans[3]);
+      const parsed = parseJobs(extra.content);
+      if (parsed) safeJobs(parsed, filters, extra.tools, jobs);
     }
     return json({ jobs }, 200, origin);
   }
