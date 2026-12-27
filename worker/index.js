@@ -141,6 +141,10 @@ function searchPlans(filters) {
       query: () => "site:linkedin.com/jobs/view ile herkese açık LinkedIn Jobs tekil ilan sayfalarını bul"
     },
     {
+      name: "İŞKUR e-Şube ve açık iş ilanları",
+      query: () => "site:esube.iskur.gov.tr OR site:acikisharita.iskur.gov.tr OR site:iskur.gov.tr üzerinde açık iş ilanlarını; şehir, ilçe ve uygun meslek/dönem ifadeleriyle ara. Yalnızca tekil ve başvurusu açık İŞKUR ilanlarını bul"
+    },
+    {
       name: "diğer Türkiye iş/staj ilan siteleri (" + otherSites + ")",
       query: () => otherSites + " üzerinde ayrı ayrı arama yap; yalnızca bu sitelerdeki tekil ilan sayfalarını bul"
     },
@@ -348,7 +352,7 @@ export default {
     if (!keys.length) return json({ error: "Arama servisi ayarlanmamış." }, 503, origin);
 
     const plans = searchPlans(filters);
-    const initial = await Promise.all(plans.slice(0, 3).map((plan) => groqSearch(filters, keys, plan)));
+    const initial = await Promise.all(plans.slice(0, 4).map((plan) => groqSearch(filters, keys, plan)));
     const jobs = [];
     let readableResponses = 0;
     for (const result of initial) {
@@ -363,7 +367,7 @@ export default {
       return json({ error: "Arama yanıtları okunamadı. Biraz sonra tekrar deneyebilirsin." }, 502, origin);
     }
     if (jobs.length < 6) {
-      const extra = await groqSearch(filters, keys, plans[3]);
+      const extra = await groqSearch(filters, keys, plans[4]);
       const parsed = parseJobs(extra.content);
       if (parsed) safeJobs(parsed, filters, extra.tools, jobs);
     }
